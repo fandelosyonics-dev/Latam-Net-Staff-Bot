@@ -91,16 +91,22 @@ function formatearMinutos(totalMins) {
 
 const db = cargarDatos();
 
-function actualizarPresenciaTurno() {
+async function actualizarPresenciaTurno() {
   if (!client.user) return;
 
-  const total = Object.keys(db.turnosActivos).length;
-  const estado = total > 0 ? `Activos: ${total}` : 'Fuera de turno';
-  const texto = `Entraron: ${db.entradasTotales} | Salieron: ${db.salidasTotales} | ${estado}`;
+  const guild = client.guilds.cache.get(process.env.GUILD_ID);
+  const enTurno = [];
+  if (guild) {
+    for (const id of Object.keys(db.turnosActivos)) {
+      const member = await guild.members.fetch(id).catch(() => null);
+      if (member) enTurno.push(member.displayName);
+    }
+  }
+  const texto = enTurno.length ? `En turno: ${enTurno.join(', ')}` : 'Fuera de turno';
 
   client.user.setPresence({
     status: 'dnd',
-    activities: [{ name: texto, type: ActivityType.Watching }]
+    activities: [{ name: texto.slice(0, 120), type: ActivityType.Watching }]
   });
 }
 
