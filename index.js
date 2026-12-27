@@ -259,8 +259,11 @@ client.once('ready', async () => {
 
   const rest = new REST({ version: '10' }).setToken(process.env.TOKEN);
   try {
-    await rest.put(Routes.applicationGuildCommands(client.user.id, process.env.GUILD_ID), { body: commands });
-    console.log('✅ Comandos registrados correctamente.');	
+    // Mantiene una sola definición por nombre y elimina duplicados globales antiguos.
+    const comandosUnicos = [...new Map(commands.map(command => [command.name, command])).values()];
+    await rest.put(Routes.applicationCommands(client.user.id), { body: [] });
+    await rest.put(Routes.applicationGuildCommands(client.user.id, process.env.GUILD_ID), { body: comandosUnicos });
+    console.log(`✅ ${comandosUnicos.length} comandos únicos registrados en el servidor; comandos globales antiguos eliminados.`);
   } catch (err) {
     console.error('❌ Error registrando comandos:', err);
   }
