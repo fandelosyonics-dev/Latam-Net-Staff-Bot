@@ -48,7 +48,7 @@ function esOwnerAutorizado(userId) {
 
 const DATA_FILE = path.join(__dirname, 'data.json');
 const TEMP_FILE = path.join(__dirname, 'data.tmp.json');
-const DEFAULT_DATA = { turnosActivos: {}, minutosTotales: {}, strikes: {}, entradasTotales: 0, salidasTotales: 0 };
+const DEFAULT_DATA = { turnosActivos: {}, minutosTotales: {}, strikes: {}, advertencias: {}, ausenciasStaff: {}, canalesLogStaff: {}, entradasTotales: 0, salidasTotales: 0 };
 
 function cargarDatos() {
   if (!fs.existsSync(DATA_FILE)) {
@@ -61,6 +61,9 @@ function cargarDatos() {
       turnosActivos: raw.turnosActivos || {},
       minutosTotales: raw.minutosTotales || {},
       strikes: raw.strikes || {},
+      advertencias: raw.advertencias || {},
+      ausenciasStaff: raw.ausenciasStaff || {},
+      canalesLogStaff: raw.canalesLogStaff || {},
       entradasTotales: Number(raw.entradasTotales) || 0,
       salidasTotales: Number(raw.salidasTotales) || 0
     };
@@ -136,6 +139,23 @@ const ROLES_QUE_CUENTAN_COMO_STAFF = new Set([
   '💂 | Trial Mod', '🥷 | Helper', '⚒️ | Soporte'
 ]);
 
+
+const ROLES_EQUIPO_INTERNO = new Set([...ROLES_QUE_CUENTAN_COMO_STAFF, 'Equipo de Staff', 'Equipo de Tickets', 'Entrevistador']);
+async function esStaffDeServidor(guild, userId) {
+  if (!guild || !userId) return false;
+  if (userId === process.env.OWNER_ID) return true;
+  const member = await guild.members.fetch(userId).catch(() => null);
+  if (!member) return false;
+  return member.permissions.has(PermissionFlagsBits.Administrator) || member.roles.cache.some(role => ROLES_EQUIPO_INTERNO.has(role.name));
+}
+async function registrarLogStaff(guild, title, description, color = '#30265A') {
+  const channelId = db.canalesLogStaff?.[guild.id];
+  if (!channelId) return;
+  const channel = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
+  if (!channel?.isTextBased() || !channel.send) return;
+  await channel.send({ embeds: [new EmbedBuilder().setTitle(title).setDescription(description.slice(0, 3500)).setColor(color).setTimestamp()], allowedMentions: { parse: [] } }).catch(err => console.error('❌ No se pudo escribir en el canal de logs:', err));
+}
+
 const ESTRUCTURA_CANALES = [
   {
     categoria: '🛡️ LATAM NET | STAFFS',
@@ -208,12 +228,31 @@ const commands = [
   new SlashCommandBuilder().setName('crear-plantilla').setDescription('Crea roles y canales privados de Latam Net | Staffs').setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
   new SlashCommandBuilder().setName('turno').setDescription('Abre el panel de control de turnos para el Staff de Latam Net'),
   new SlashCommandBuilder().setName('stats-staff').setDescription('Consulta tiempo acumulado y strikes de un staff').addUserOption(o => o.setName('usuario').setDescription('Usuario').setRequired(false)),
+  new SlashCommandBuilder().setName('top-staff').setDescription('Muestra el ranking de tiempo acumulado del equipo'),
+  new SlashCommandBuilder().setName('ausencias-staff').setDescription('Consulta ausencias registradas del equipo'),
+  new SlashCommandBuilder().setName('terminar-ausencia').setDescription('Marca como terminada tu ausencia activa'),
   new SlashCommandBuilder().setName('strike').setDescription('Registra un strike interno').setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
   new SlashCommandBuilder().setName('quitar-strike').setDescription('Elimina strikes de un staff').setDefaultMemberPermissions(PermissionFlagsBits.Administrator).addUserOption(o => o.setName('usuario').setDescription('Usuario').setRequired(true)).addBooleanOption(o => o.setName('todos').setDescription('Borrar todos').setRequired(false)),
   new SlashCommandBuilder().setName('ausencia').setDescription('Registra una ausencia temporal del staff'),
   new SlashCommandBuilder().setName('reunion').setDescription('Convoca a reunión de Staff').setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages).addStringOption(o => o.setName('tema').setDescription('Tema').setRequired(true)).addStringOption(o => o.setName('horario').setDescription('Horario').setRequired(true)),
   new SlashCommandBuilder().setName('dar-rol').setDescription('Asigna un rol de la plantilla').setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles).addUserOption(o => o.setName('usuario').setDescription('Usuario').setRequired(true)).addRoleOption(o => o.setName('rol').setDescription('Rol').setRequired(true)),
-  new SlashCommandBuilder().setName('borrar-todo').setDescription('⚠️ Borra canales y roles editables (solo OWNER_ID)').setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+  new SlashCommandBuilder().setName('borrar-todo').setDescription('⚠️ Borra canales y roles editables (solo OWNER_ID)').setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
+  new SlashCommandBuilder().setName('ayuda-staff').setDescription('Muestra los comandos y herramientas del bot de staff'),
+  new SlashCommandBuilder().setName('warn').setDescription('Registra una advertencia para un miembro').setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o => o.setName('usuario').setDescription('Miembro a advertir').setRequired(true)).addStringOption(o => o.setName('motivo').setDescription('Motivo de la advertencia').setRequired(true).setMaxLength(500)),
+  new SlashCommandBuilder().setName('advertencias').setDescription('Consulta las advertencias registradas de un miembro').setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o => o.setName('usuario').setDescription('Miembro').setRequired(true)),
+  new SlashCommandBuilder().setName('quitar-advertencia').setDescription('Quita la advertencia más reciente de un miembro').setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o => o.setName('usuario').setDescription('Miembro').setRequired(true)),
+  new SlashCommandBuilder().setName('timeout').setDescription('Aplica un timeout a un miembro').setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o => o.setName('usuario').setDescription('Miembro').setRequired(true)).addIntegerOption(o => o.setName('minutos').setDescription('Duración de 1 a 40320 minutos').setRequired(true).setMinValue(1).setMaxValue(40320)).addStringOption(o => o.setName('motivo').setDescription('Motivo').setRequired(true).setMaxLength(500)),
+  new SlashCommandBuilder().setName('quitar-timeout').setDescription('Quita el timeout de un miembro').setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).addUserOption(o => o.setName('usuario').setDescription('Miembro').setRequired(true)).addStringOption(o => o.setName('motivo').setDescription('Motivo').setRequired(false).setMaxLength(500)),
+  new SlashCommandBuilder().setName('expulsar').setDescription('Expulsa a un miembro del servidor staff').setDefaultMemberPermissions(PermissionFlagsBits.KickMembers).addUserOption(o => o.setName('usuario').setDescription('Miembro').setRequired(true)).addStringOption(o => o.setName('motivo').setDescription('Motivo').setRequired(true).setMaxLength(500)),
+  new SlashCommandBuilder().setName('banear').setDescription('Banea a un miembro del servidor staff').setDefaultMemberPermissions(PermissionFlagsBits.BanMembers).addUserOption(o => o.setName('usuario').setDescription('Miembro').setRequired(true)).addStringOption(o => o.setName('motivo').setDescription('Motivo').setRequired(true).setMaxLength(500)).addIntegerOption(o => o.setName('borrar_horas').setDescription('Borrar mensajes de las últimas 0 a 168 horas').setRequired(false).setMinValue(0).setMaxValue(168)),
+  new SlashCommandBuilder().setName('limpiar').setDescription('Elimina entre 1 y 100 mensajes recientes del canal').setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages).addIntegerOption(o => o.setName('cantidad').setDescription('Cantidad de mensajes').setRequired(true).setMinValue(1).setMaxValue(100)),
+  new SlashCommandBuilder().setName('bloquear-canal').setDescription('Impide que @everyone escriba en un canal').setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels).addChannelOption(o => o.setName('canal').setDescription('Canal; por defecto este canal').setRequired(false)).addStringOption(o => o.setName('motivo').setDescription('Motivo').setRequired(false).setMaxLength(300)),
+  new SlashCommandBuilder().setName('desbloquear-canal').setDescription('Permite que @everyone vuelva a escribir en un canal').setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels).addChannelOption(o => o.setName('canal').setDescription('Canal; por defecto este canal').setRequired(false)),
+  new SlashCommandBuilder().setName('slowmode').setDescription('Configura el modo lento de un canal').setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels).addIntegerOption(o => o.setName('segundos').setDescription('0 para quitarlo; máximo 21600').setRequired(true).setMinValue(0).setMaxValue(21600)).addChannelOption(o => o.setName('canal').setDescription('Canal; por defecto este canal').setRequired(false)),
+  new SlashCommandBuilder().setName('userinfo').setDescription('Consulta información básica de un miembro').addUserOption(o => o.setName('usuario').setDescription('Miembro; por defecto tú').setRequired(false)),
+  new SlashCommandBuilder().setName('anuncio-staff').setDescription('Publica un aviso en un canal seleccionado').setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages).addChannelOption(o => o.setName('canal').setDescription('Canal de destino').setRequired(true)).addStringOption(o => o.setName('texto').setDescription('Texto del aviso').setRequired(true).setMaxLength(1800)),
+  new SlashCommandBuilder().setName('configurar-logs-staff').setDescription('Configura el canal para el registro de acciones').setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).addChannelOption(o => o.setName('canal').setDescription('Canal; omítelo para desactivar').setRequired(false)),
+  new SlashCommandBuilder().setName('desbanear').setDescription('Desbanea una cuenta por su ID').setDefaultMemberPermissions(PermissionFlagsBits.BanMembers).addStringOption(o => o.setName('id').setDescription('ID de Discord').setRequired(true).setMinLength(17).setMaxLength(20)).addStringOption(o => o.setName('motivo').setDescription('Motivo').setRequired(false).setMaxLength(500))
 ].map(c => c.toJSON());
 client.once('ready', async () => {
   console.log(`✅ Bot conectado como ${client.user.tag}`);
@@ -234,6 +273,173 @@ client.on('interactionCreate', async interaction => {
 
     if (interaction.isChatInputCommand()) {
       const { commandName } = interaction;
+      const internalCommands = new Set(['turno', 'stats-staff', 'top-staff', 'ausencias-staff', 'ausencia', 'terminar-ausencia', 'reunion', 'dar-rol']);
+      if (internalCommands.has(commandName) && !(await esStaffDeServidor(interaction.guild, interaction.user.id))) return interaction.reply({ content: '❌ Este comando es solo para el equipo de staff.', ephemeral: true });
+
+      if (commandName === 'configurar-logs-staff') {
+        const channel = interaction.options.getChannel('canal');
+        if (channel && (!channel.isTextBased() || !channel.send)) return interaction.reply({ content: '❌ Elige un canal de texto válido.', ephemeral: true });
+        if (channel) db.canalesLogStaff[interaction.guild.id] = channel.id;
+        else delete db.canalesLogStaff[interaction.guild.id];
+        guardarDatos(db);
+        return interaction.reply({ content: channel ? `✅ Logs configurados en ${channel}.` : '✅ Logs desactivados.', ephemeral: true });
+      }
+
+      if (commandName === 'desbanear') {
+        const id = interaction.options.getString('id', true).trim();
+        if (!/^\d{17,20}$/.test(id)) return interaction.reply({ content: '❌ ID no válido.', ephemeral: true });
+        const banned = await interaction.guild.bans.fetch(id).catch(() => null);
+        if (!banned) return interaction.reply({ content: 'ℹ️ No hay un baneo activo para ese ID.', ephemeral: true });
+        const reason = interaction.options.getString('motivo') || `Desbaneo por ${interaction.user.tag}`;
+        await interaction.guild.members.unban(id, reason);
+        await registrarLogStaff(interaction.guild, '♻️ Desbaneo', `ID: ${id}\nStaff: ${interaction.user.tag}\nMotivo: ${reason}`, '#57F287');
+        return interaction.reply({ content: `✅ Se desbaneó a <@${id}>.` });
+      }
+
+      if (commandName === 'ayuda-staff') {
+        const help = new EmbedBuilder()
+          .setTitle('🛡️ Herramientas de Latam Net Staff')
+          .setColor('#30265A')
+          .setDescription('**Equipo:** `/turno`, `/stats-staff`, `/top-staff`, `/strike`, `/quitar-strike`, `/ausencia`, `/ausencias-staff`, `/terminar-ausencia`, `/reunion`, `/dar-rol`.\n**Moderación:** `/warn`, `/advertencias`, `/quitar-advertencia`, `/timeout`, `/quitar-timeout`, `/expulsar`, `/banear`, `/desbanear`, `/limpiar`.\n**Canales:** `/bloquear-canal`, `/desbloquear-canal`, `/slowmode`, `/anuncio-staff`, `/configurar-logs-staff`.\n**Info/estructura:** `/userinfo`, `/crear-plantilla`. `/borrar-todo` es destructivo y queda reservado al propietario.');
+        return interaction.reply({ embeds: [help], ephemeral: true });
+      }
+
+      if (commandName === 'top-staff') {
+        const ranking = Object.entries(db.minutosTotales).sort((a,b) => b[1] - a[1]).slice(0, 10);
+        if (!ranking.length) return interaction.reply({ content: 'Todavía no hay tiempo de turnos acumulado.', ephemeral: true });
+        const lines = ranking.map(([id, mins], i) => `**${i + 1}.** <@${id}> — ${formatearMinutos(mins)}${db.turnosActivos[id] ? ' · 🟢 en turno' : ''}`);
+        return interaction.reply({ embeds: [new EmbedBuilder().setTitle('🏆 Actividad del equipo').setDescription(lines.join('\n')).setColor('#F1C40F')], ephemeral: true });
+      }
+
+      if (commandName === 'ausencias-staff') {
+        const entries = Object.entries(db.ausenciasStaff || {}).filter(([, absence]) => absence.active).sort((a,b) => a[1].createdAt - b[1].createdAt);
+        if (!entries.length) return interaction.reply({ content: '✅ No hay ausencias activas registradas.', ephemeral: true });
+        const lines = entries.slice(0, 20).map(([id,a]) => `• <@${id}> — ${a.duration} · ${a.reason} · desde <t:${Math.floor(a.createdAt / 1000)}:R>`);
+        return interaction.reply({ content: `🗓️ **Ausencias activas**\n${lines.join('\n')}`, ephemeral: true });
+      }
+
+      if (commandName === 'terminar-ausencia') {
+        const absence = db.ausenciasStaff?.[interaction.user.id];
+        if (!absence?.active) return interaction.reply({ content: 'ℹ️ No tienes una ausencia activa registrada.', ephemeral: true });
+        absence.active = false;
+        absence.endedAt = Date.now();
+        guardarDatos(db);
+        await registrarLogStaff(interaction.guild, '✅ Ausencia finalizada', `Staff: ${interaction.user.tag} (${interaction.user.id})\nAusencia: ${absence.duration}\nMotivo: ${absence.reason}`, '#57F287');
+        return interaction.reply({ content: '✅ Se marcó tu ausencia como terminada.', ephemeral: true });
+      }
+
+      if (commandName === 'warn') {
+        const user = interaction.options.getUser('usuario');
+        const reason = interaction.options.getString('motivo', true).trim();
+        if (user.id === interaction.user.id || user.bot) return interaction.reply({ content: '❌ No puedes advertirte a ti mismo ni advertir bots.', ephemeral: true });
+        if (!db.advertencias[user.id]) db.advertencias[user.id] = [];
+        db.advertencias[user.id].push({ reason, moderatorId: interaction.user.id, at: Date.now() });
+        guardarDatos(db);
+        await registrarLogStaff(interaction.guild, '⚠️ Advertencia', `${user.tag}: ${reason} — por ${interaction.user.tag}`, '#E67E22');
+        const embed = new EmbedBuilder().setTitle('⚠️ Advertencia registrada').setColor('#E67E22')
+          .addFields({ name: 'Miembro', value: `<@${user.id}>`, inline: true }, { name: 'Total', value: String(db.advertencias[user.id].length), inline: true }, { name: 'Motivo', value: reason, inline: false }, { name: 'Staff', value: `<@${interaction.user.id}>`, inline: true });
+        return interaction.reply({ embeds: [embed] });
+      }
+
+      if (commandName === 'advertencias') {
+        const user = interaction.options.getUser('usuario', true);
+        const list = db.advertencias[user.id] || [];
+        if (!list.length) return interaction.reply({ content: `ℹ️ <@${user.id}> no tiene advertencias registradas.`, ephemeral: true });
+        const lines = list.slice(-10).reverse().map((w, i) => `**${list.length - i}.** ${w.reason.slice(0, 300)} — <@${w.moderatorId}> · <t:${Math.floor(w.at / 1000)}:R>`);
+        return interaction.reply({ content: `⚠️ Advertencias de <@${user.id}> (${list.length} total):\n${lines.join('\n')}`, ephemeral: true });
+      }
+
+      if (commandName === 'quitar-advertencia') {
+        const user = interaction.options.getUser('usuario', true);
+        const list = db.advertencias[user.id] || [];
+        if (!list.length) return interaction.reply({ content: 'ℹ️ No hay advertencias registradas para ese usuario.', ephemeral: true });
+        const removed = list.pop();
+        if (!list.length) delete db.advertencias[user.id];
+        guardarDatos(db);
+        await registrarLogStaff(interaction.guild, '🧾 Advertencia retirada', `Usuario: ${user.tag} (${user.id})\nMotivo retirado: ${removed.reason}\nStaff: ${interaction.user.tag}`, '#57F287');
+        return interaction.reply({ content: `✅ Se quitó la advertencia más reciente de <@${user.id}>. Restantes: ${list.length}.`, ephemeral: true });
+      }
+
+      if (commandName === 'timeout' || commandName === 'quitar-timeout' || commandName === 'expulsar' || commandName === 'banear') {
+        const user = interaction.options.getUser('usuario', true);
+        if (user.id === interaction.user.id || user.id === client.user.id) return interaction.reply({ content: '❌ No puedes aplicar esta acción a esa cuenta.', ephemeral: true });
+        const target = await interaction.guild.members.fetch(user.id).catch(() => null);
+        if (!target) return interaction.reply({ content: '❌ No encontré a ese miembro en este servidor.', ephemeral: true });
+        const actor = await interaction.guild.members.fetch(interaction.user.id);
+        const botMember = interaction.guild.members.me;
+        if (target.id === interaction.guild.ownerId || target.roles.highest.position >= actor.roles.highest.position && interaction.guild.ownerId !== actor.id) {
+          return interaction.reply({ content: '❌ No puedes moderar a alguien con un rol igual o superior al tuyo.', ephemeral: true });
+        }
+        if (target.roles.highest.position >= botMember.roles.highest.position) return interaction.reply({ content: '❌ El rol más alto de esa persona está por encima o al nivel del bot.', ephemeral: true });
+        const reasonOption = interaction.options.getString('motivo');
+        const reason = (reasonOption || `Acción de staff por ${interaction.user.tag}`).slice(0, 500);
+        if (commandName === 'timeout') {
+          const minutes = interaction.options.getInteger('minutos', true);
+          await target.timeout(minutes * 60_000, reason);
+          await registrarLogStaff(interaction.guild, '⏳ Timeout', `${user.tag} (${user.id}) · ${minutes} min · por ${interaction.user.tag} · ${reason}`, '#F1C40F');
+          return interaction.reply({ content: `⏳ <@${user.id}> recibió timeout por **${minutes} min**. Motivo: ${reason}` });
+        }
+        if (commandName === 'quitar-timeout') {
+          if (!target.isCommunicationDisabled()) return interaction.reply({ content: 'ℹ️ Ese miembro no tiene timeout activo.', ephemeral: true });
+          await target.timeout(null, reason);
+          await registrarLogStaff(interaction.guild, '✅ Timeout retirado', `${user.tag} (${user.id}) · por ${interaction.user.tag} · ${reason}`, '#57F287');
+          return interaction.reply({ content: `✅ Se quitó el timeout de <@${user.id}>. Motivo: ${reason}` });
+        }
+        if (commandName === 'expulsar') {
+          await target.kick(reason);
+          await registrarLogStaff(interaction.guild, '👢 Expulsión', `${user.tag} (${user.id}) · por ${interaction.user.tag} · ${reason}`, '#ED4245');
+          return interaction.reply({ content: `👢 Se expulsó a **${user.tag}**. Motivo: ${reason}` });
+        }
+        const deleteHours = interaction.options.getInteger('borrar_horas') || 0;
+        await interaction.guild.members.ban(user.id, { reason, deleteMessageSeconds: deleteHours * 3600 });
+        await registrarLogStaff(interaction.guild, '🔨 Baneo', `${user.tag} (${user.id}) · por ${interaction.user.tag} · ${reason}`, '#ED4245');
+        return interaction.reply({ content: `🔨 Se baneó a **${user.tag}**. Motivo: ${reason}` });
+      }
+
+      if (commandName === 'limpiar') {
+        if (!interaction.channel?.isTextBased() || !interaction.channel.bulkDelete) return interaction.reply({ content: '❌ Este canal no admite limpieza de mensajes.', ephemeral: true });
+        const amount = interaction.options.getInteger('cantidad', true);
+        const deleted = await interaction.channel.bulkDelete(amount, true);
+        await registrarLogStaff(interaction.guild, '🧹 Limpieza de mensajes', `${interaction.user.tag} eliminó ${deleted.size} mensajes en #${interaction.channel.name}.`, '#F1C40F');
+        return interaction.reply({ content: `🧹 Eliminé **${deleted.size}** mensajes recientes. Los que tenían más de 14 días se omitieron por Discord.`, ephemeral: true });
+      }
+
+      if (commandName === 'bloquear-canal' || commandName === 'desbloquear-canal') {
+        const channel = interaction.options.getChannel('canal') || interaction.channel;
+        if (!channel?.isTextBased() || !channel.permissionOverwrites) return interaction.reply({ content: '❌ Elige un canal de texto válido.', ephemeral: true });
+        const locked = commandName === 'bloquear-canal';
+        const lockReason = interaction.options.getString('motivo') || `Configuración de canal por ${interaction.user.tag}`;
+        await channel.permissionOverwrites.edit(interaction.guild.roles.everyone, { SendMessages: locked ? false : null }, lockReason);
+        await registrarLogStaff(interaction.guild, locked ? '🔒 Canal bloqueado' : '🔓 Canal desbloqueado', `${channel.name} · por ${interaction.user.tag} · ${lockReason}`, locked ? '#ED4245' : '#57F287');
+        return interaction.reply({ content: locked ? `🔒 Se bloqueó ${channel}.` : `🔓 Se quitó el bloqueo de escritura de ${channel}.`, ephemeral: true });
+      }
+
+      if (commandName === 'slowmode') {
+        const channel = interaction.options.getChannel('canal') || interaction.channel;
+        const seconds = interaction.options.getInteger('segundos', true);
+        if (!channel?.setRateLimitPerUser) return interaction.reply({ content: '❌ Elige un canal de texto compatible.', ephemeral: true });
+        await channel.setRateLimitPerUser(seconds, `Slowmode configurado por ${interaction.user.tag}`);
+        await registrarLogStaff(interaction.guild, '🐢 Slowmode actualizado', `${channel.name}: ${seconds} segundos · por ${interaction.user.tag}`, '#F1C40F');
+        return interaction.reply({ content: seconds ? `🐢 Slowmode de **${seconds} s** aplicado en ${channel}.` : `✅ Slowmode quitado de ${channel}.`, ephemeral: true });
+      }
+
+      if (commandName === 'userinfo') {
+        const user = interaction.options.getUser('usuario') || interaction.user;
+        const member = await interaction.guild.members.fetch(user.id).catch(() => null);
+        const roles = member?.roles.cache.filter(role => role.id !== interaction.guild.id).sort((a,b) => b.position - a.position).map(role => role.toString()).slice(0, 12) || [];
+        const embed = new EmbedBuilder().setTitle(`👤 ${user.tag}`).setThumbnail(user.displayAvatarURL()).setColor('#3498DB')
+          .addFields({ name: 'ID', value: user.id, inline: true }, { name: 'Cuenta creada', value: `<t:${Math.floor(user.createdTimestamp / 1000)}:R>`, inline: true }, { name: 'Entró al servidor', value: member?.joinedTimestamp ? `<t:${Math.floor(member.joinedTimestamp / 1000)}:R>` : 'No está en este servidor', inline: true }, { name: 'Roles', value: roles.join(' ') || 'Ninguno', inline: false });
+        return interaction.reply({ embeds: [embed], ephemeral: true });
+      }
+
+      if (commandName === 'anuncio-staff') {
+        const channel = interaction.options.getChannel('canal', true);
+        const text = interaction.options.getString('texto', true).trim();
+        if (!channel.isTextBased() || !channel.send) return interaction.reply({ content: '❌ Elige un canal de texto.', ephemeral: true });
+        await channel.send({ content: `📢 **Aviso de Staff**\n${text}`, allowedMentions: { parse: [] } });
+        await registrarLogStaff(interaction.guild, '📢 Aviso publicado', `#${channel.name} · por ${interaction.user.tag}`, '#57F287');
+        return interaction.reply({ content: `✅ Aviso publicado en ${channel}.`, ephemeral: true });
+      }
 
       if (commandName === 'crear-plantilla') {
         const botMember = interaction.guild.members.me;
@@ -336,6 +542,7 @@ client.on('interactionCreate', async interaction => {
         if (todos) delete db.strikes[u.id];
         else { arr.pop(); if (!arr.length) delete db.strikes[u.id]; }
         guardarDatos(db);
+        await registrarLogStaff(interaction.guild, '🧾 Strike actualizado', `Usuario: ${u.tag} (${u.id})\nAcción: ${todos ? 'se borraron todos' : 'se quitó el último'}\nStaff: ${interaction.user.tag}`, '#57F287');
         return interaction.reply({ content: `✅ Strikes actualizados para <@${u.id}> (${(db.strikes[u.id] || []).length}/3).` });
       }
 
@@ -357,6 +564,7 @@ client.on('interactionCreate', async interaction => {
             { name: 'Horario', value: interaction.options.getString('horario'), inline: true },
             { name: 'Convoca', value: `<@${interaction.user.id}>`, inline: true }
           );
+        await registrarLogStaff(interaction.guild, '📅 Reunión convocada', `Tema: ${interaction.options.getString('tema')}\nHorario: ${interaction.options.getString('horario')}\nConvoca: ${interaction.user.tag}`, '#F1C40F');
         const row = new ActionRowBuilder().addComponents(
           new ButtonBuilder().setCustomId('reunion_si').setLabel('Asistiré').setStyle(ButtonStyle.Success),
           new ButtonBuilder().setCustomId('reunion_talvez').setLabel('Tal vez').setStyle(ButtonStyle.Secondary),
@@ -370,10 +578,19 @@ client.on('interactionCreate', async interaction => {
         const rol = interaction.options.getRole('rol');
         const miembro = await interaction.guild.members.fetch(u.id).catch(() => null);
         if (!miembro) return interaction.reply({ content: '❌ Usuario no encontrado.', ephemeral: true });
+        if (!TODOS_LOS_ROLES_STAFF.includes(rol.name)) return interaction.reply({ content: '❌ Solo puedo asignar roles de la plantilla del equipo de staff.', ephemeral: true });
+        const actor = await interaction.guild.members.fetch(interaction.user.id);
         if (rol.position >= interaction.guild.members.me.roles.highest.position) {
           return interaction.reply({ content: '❌ Rol por encima del bot.', ephemeral: true });
         }
+        if (actor.id !== interaction.guild.ownerId && rol.position >= actor.roles.highest.position) {
+          return interaction.reply({ content: '❌ No puedes asignar un rol igual o superior al tuyo.', ephemeral: true });
+        }
+        if (miembro.roles.highest.position >= actor.roles.highest.position && actor.id !== interaction.guild.ownerId) {
+          return interaction.reply({ content: '❌ No puedes cambiar roles de alguien con jerarquía igual o superior.', ephemeral: true });
+        }
         await miembro.roles.add(rol);
+        await registrarLogStaff(interaction.guild, '🎭 Rol asignado', `Miembro: ${u.tag} (${u.id})\nRol: ${rol.name}\nStaff: ${interaction.user.tag}`, '#57F287');
         return interaction.reply({ content: `✅ Rol ${rol} dado a <@${u.id}>.` });
       }
 
@@ -423,6 +640,7 @@ client.on('interactionCreate', async interaction => {
       }
 
       if (interaction.customId === 'entrar_turno') {
+        if (!(await esStaffDeServidor(interaction.guild, interaction.user.id))) return interaction.reply({ content: '❌ Solo el equipo de staff puede registrar turnos.', ephemeral: true });
         if (db.turnosActivos[uid]) return interaction.reply({ content: '⚠️ Ya estás en turno.', ephemeral: true });
         db.turnosActivos[uid] = ahora;
         db.entradasTotales = (db.entradasTotales || 0) + 1;
@@ -432,6 +650,7 @@ client.on('interactionCreate', async interaction => {
       }
 
       if (interaction.customId === 'salir_turno') {
+        if (!(await esStaffDeServidor(interaction.guild, interaction.user.id))) return interaction.reply({ content: '❌ Solo el equipo de staff puede registrar turnos.', ephemeral: true });
         const inicio = db.turnosActivos[uid];
         if (!inicio) return interaction.reply({ content: '⚠️ No estás en turno.', ephemeral: true });
         delete db.turnosActivos[uid];
@@ -451,12 +670,15 @@ client.on('interactionCreate', async interaction => {
 
     if (interaction.isModalSubmit()) {
       if (interaction.customId === 'modal_strike') {
+        if (!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) return interaction.reply({ content: '❌ Solo un administrador puede registrar strikes.', ephemeral: true });
         const targetId = interaction.fields.getTextInputValue('strike_user_id').trim();
         const motivo = interaction.fields.getTextInputValue('strike_motivo').trim();
         const evidencia = interaction.fields.getTextInputValue('strike_evidencia').trim();
+        if (!/^\d{17,20}$/.test(targetId)) return interaction.reply({ content: '❌ El ID del usuario no es válido.', ephemeral: true });
         if (!db.strikes[targetId]) db.strikes[targetId] = [];
         db.strikes[targetId].push({ motivo, evidencia, por: interaction.user.id });
         guardarDatos(db);
+        await registrarLogStaff(interaction.guild, '⚠️ Strike de staff', `Usuario: ${targetId}\nMotivo: ${motivo}\nEvidencia: ${evidencia}\nPor: ${interaction.user.tag}`, '#E67E22');
         const total = db.strikes[targetId].length;
         const embed = new EmbedBuilder()
           .setTitle('⚠️ Strike Registrado')
@@ -471,8 +693,12 @@ client.on('interactionCreate', async interaction => {
       }
 
       if (interaction.customId === 'modal_ausencia') {
-        const duracion = interaction.fields.getTextInputValue('ausencia_duracion').trim();
-        const motivo = interaction.fields.getTextInputValue('ausencia_motivo').trim();
+        if (!(await esStaffDeServidor(interaction.guild, interaction.user.id))) return interaction.reply({ content: '❌ Solo el equipo de staff puede registrar ausencias.', ephemeral: true });
+        const duracion = interaction.fields.getTextInputValue('ausencia_duracion').trim().slice(0, 100);
+        const motivo = interaction.fields.getTextInputValue('ausencia_motivo').trim().slice(0, 800);
+        db.ausenciasStaff[interaction.user.id] = { duration: duracion, reason: motivo, createdAt: Date.now(), active: true };
+        guardarDatos(db);
+        await registrarLogStaff(interaction.guild, '🗓️ Ausencia registrada', `Staff: ${interaction.user.tag} (${interaction.user.id})\nDuración: ${duracion}\nMotivo: ${motivo}`, '#9B59B6');
         const embed = new EmbedBuilder()
           .setTitle('🗓️ Ausencia')
           .setColor('#9B59B6')
@@ -486,6 +712,9 @@ client.on('interactionCreate', async interaction => {
     }
   } catch (err) {
     console.error('❌ Error:', err);
+    if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) {
+      await interaction.reply({ content: '❌ Ocurrió un error al ejecutar el comando. Revisa permisos y jerarquía de roles.', ephemeral: true }).catch(() => {});
+    }
   }
 });
 
