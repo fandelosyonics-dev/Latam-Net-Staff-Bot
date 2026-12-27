@@ -4,7 +4,15 @@
   "private": true,
   "description": "Bot de turnos y verificación de ingresos del equipo de staff de Latam Net",
   "main": "index.js",
-  "scripts": { "start": "node index.js" },
-  "engines": { "node": ">=20" },
-  "dependencies": { "discord.js": "^14.19.3", "dotenv": "^16.4.7" }
+  "scripts": {
+    "start": "node index.js",
+    "check": "node --check index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "discord.js": "^14.19.3",
+    "dotenv": "^16.4.7"
+  }
 }

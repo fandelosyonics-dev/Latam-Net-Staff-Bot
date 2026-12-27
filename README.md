@@ -1,23 +1,57 @@
-# Latam Net Staff Bot (Discord.js)
+# Latam Net Staff Bot
 
-Standalone staff-team bot, kept separate from the existing Python Latam Bot so its deployment and token are not replaced.
+Bot independiente en Node.js/Discord.js para turnos internos y detección de miembros que entran al servidor del equipo de staff. Este repositorio es separado del bot Latam Bot en Python.
 
-## Join verification
+## Qué hace
 
-When a member joins the configured staff server (`GUILD_ID`), this bot checks their membership and roles in Latam Net El Principal (`MAIN_GUILD_ID`). It DMs `STAFF_ALERT_USER_ID`: recognized staff receive a staff notice and their highest matching staff rank. Generic membership roles (such as Equipo de Staff, Equipo de Tickets, and Entrevistador) do not count as a staff rank; members without staff ranks/permissions, or not present in the main server, are marked as intruders.
+Al entrar una cuenta al servidor configurado en `GUILD_ID`, compara esa misma cuenta con el servidor principal `MAIN_GUILD_ID` y manda un DM a `STAFF_ALERT_USER_ID`:
 
-Default IDs: staff guild `1584298986142179350`; main guild `1556031497495122050`; DM recipient `1326657614464946280`.
+- **Staff reconocido:** indica que entró personal y muestra el rango reconocido más alto.
+- **Sin rango/permisos reconocidos o no pertenece al servidor principal:** marca el ingreso como posible intruso y muestra su rango principal más alto si tiene uno.
+- **No se pudo verificar:** avisa que la revisión falló, sin asegurar que sea intruso.
 
-## Setup
+Los roles de pertenencia general (Equipo de Staff, Equipo de Tickets y Entrevistador) no cuentan por sí solos como rango de staff. La lista de rangos que sí cuentan está en `ROLES_QUE_CUENTAN_COMO_STAFF` dentro de `index.js`.
 
-Set these environment variables in the hosting service (never commit a real token):
+## Archivos
 
-- `TOKEN`: Discord bot token.
-- `GUILD_ID`: staff server ID; defaults are not inserted into existing configuration.
-- `OWNER_ID`: authorized owner ID used by the existing bot.
-- `MAIN_GUILD_ID`: optional; defaults to `1556031497495122050`.
-- `STAFF_ALERT_USER_ID`: optional; defaults to `1326657614464946280`.
+- `index.js`: bot Discord.js y lógica de turnos/avisos.
+- `package.json`: dependencias y scripts npm.
+- `.env.example`: nombres de variables de entorno de ejemplo; no contiene token.
+- `.gitignore`: excluye secretos, dependencias y datos locales.
+- `Procfile`: arranque como worker en plataformas compatibles.
+- `.github/workflows/validate.yml`: verifica sintaxis JavaScript en cada push/PR.
 
-Invite this bot to both servers, enable the privileged **Server Members Intent** in Discord Developer Portal, allow the bot to view member lists in both servers, and allow the recipient to receive DMs. Configure `GUILD_ID=1584298986142179350`.
+## Requisitos y configuración
 
-Install with `npm install` and start with `npm start`.
+- Node.js 20 o más reciente.
+- Aplicación/bot creado en Discord Developer Portal.
+- Activar **Server Members Intent** en la sección Bot del Developer Portal.
+- Agregar esta aplicación a ambos servidores: servidor de staff y Latam Net El Principal.
+- Permitir que el bot vea/consulte miembros en ambos servidores; la persona destinataria debe aceptar DMs.
+
+Copia `.env.example` a `.env` en desarrollo local. En Railway u otro host, crea las variables en su panel; no subas `.env` ni compartas el token.
+
+Variables necesarias:
+
+- `TOKEN`: token del bot de Discord.
+- `GUILD_ID`: ID del servidor del equipo de staff; usa `1584298986142179350`.
+- `OWNER_ID`: ID de Discord del propietario autorizado para los comandos protegidos existentes.
+
+Variables opcionales con valores predeterminados:
+
+- `MAIN_GUILD_ID`: `1556031497495122050`.
+- `STAFF_ALERT_USER_ID`: `1326657614464946280`.
+
+## Instalar y ejecutar
+
+```sh
+npm install
+npm run check
+npm start
+```
+
+`data.json` guarda turnos, minutos y strikes localmente. En hosting efímero configura almacenamiento persistente para ese archivo si necesitas conservar esos datos después de reinicios.
+
+## Despliegue en Railway
+
+Crea un servicio worker separado conectado a este repositorio, configura las variables de entorno indicadas (`TOKEN`, `GUILD_ID`, `OWNER_ID`) y usa `npm start`. No reutilices el token de otro bot salvo que deliberadamente sea la misma aplicación de Discord.
