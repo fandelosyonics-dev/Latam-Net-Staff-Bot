@@ -24,7 +24,7 @@ Los roles de pertenencia general (Equipo de Staff, Equipo de Tickets y Entrevist
 ## Herramientas incluidas
 
 - Plantilla para crear los roles y canales privados del equipo (`/crear-plantilla`).
-- Turnos con botones, tiempo acumulado, expediente, ranking y presencia del bot: muestra solo “Activos” si hay al menos una persona en turno y cambia a “Fuera de turno” cuando ya no queda nadie. Se actualiza al entrar o salir; no muestra nombres ni contadores.
+- Turnos con botones, tiempo acumulado, expediente, ranking y presencia del bot: muestra “Activos: N staffs” con el número de personas en turno y cambia a “Fuera de turno” cuando ya no queda nadie. Se actualiza al entrar o salir; no muestra nombres.
 - Gestión interna del staff: strikes, retiro de strikes, ausencias con registro/listado/cierre, reuniones y asignación de roles con control de jerarquía.
 - Moderación: advertencias persistentes, consulta/retiro de advertencias, timeout/quitar timeout, expulsión, ban/desban y limpieza de hasta 100 mensajes recientes.
 - Canales: bloquear/desbloquear escritura, slowmode y anuncios internos.

@@ -94,8 +94,8 @@ const db = cargarDatos();
 function actualizarPresenciaTurno() {
   if (!client.user) return;
 
-  const hayStaffActivo = Object.keys(db.turnosActivos).length > 0;
-  const texto = hayStaffActivo ? 'Activos' : 'Fuera de turno';
+  const cantidadActivos = Object.keys(db.turnosActivos).length;
+  const texto = cantidadActivos > 0 ? `Activos: ${cantidadActivos} staffs` : 'Fuera de turno';
 
   client.user.setPresence({
     status: 'dnd',
